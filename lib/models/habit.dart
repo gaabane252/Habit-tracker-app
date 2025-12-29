@@ -23,9 +23,10 @@ class Habit {
     this.lastCompleted,
     this.streak = 0,
     this.documentId,
-  }) : id = id ?? DateTime.now().millisecondsSinceEpoch.toString(),
-       createdAt = createdAt ?? DateTime.now();
+  })  : id = id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+        createdAt = createdAt ?? DateTime.now();
 
+  // CopyWith method
   Habit copyWith({
     String? id,
     String? title,
@@ -60,33 +61,27 @@ class Habit {
       'frequency': frequency,
       'reminderEnabled': reminderEnabled,
       'reminderTime': reminderTime?.toIso8601String(),
-      'createdAt': FieldValue.serverTimestamp(), // Use server timestamp
+      'createdAt': FieldValue.serverTimestamp(), // Server timestamp
       'isCompleted': isCompleted,
       'lastCompleted': lastCompleted?.toIso8601String(),
       'streak': streak,
       'updatedAt': FieldValue.serverTimestamp(),
     };
-    
+
     if (documentId != null) {
       map['documentId'] = documentId;
     }
-    
+
     return map;
   }
 
-  // Convert from Map (handles both String and Timestamp)
+  // Convert from Map (handles Timestamp, String, DateTime)
   factory Habit.fromMap(Map<String, dynamic> map) {
-    // Helper function to convert any date representation to DateTime
     DateTime? _parseDate(dynamic dateValue) {
       if (dateValue == null) return null;
-      
-      if (dateValue is Timestamp) {
-        return dateValue.toDate();
-      } else if (dateValue is String) {
-        return DateTime.tryParse(dateValue);
-      } else if (dateValue is DateTime) {
-        return dateValue;
-      }
+      if (dateValue is Timestamp) return dateValue.toDate();
+      if (dateValue is String) return DateTime.tryParse(dateValue);
+      if (dateValue is DateTime) return dateValue;
       return null;
     }
 
@@ -108,39 +103,36 @@ class Habit {
   factory Habit.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
     final habit = Habit.fromMap(data);
-    habit.documentId = doc.id; // Store Firestore document ID
+    habit.documentId = doc.id;
     return habit;
   }
 
-  // Helper method to check if habit is due today
+  // Check if habit is due today
   bool get isDueToday {
     final now = DateTime.now();
     switch (frequency.toLowerCase()) {
       case 'daily':
         return true;
       case 'weekly':
-        // Check if it's the same weekday as creation
         return now.weekday == createdAt.weekday;
       case 'monthly':
-        // Check if it's the same day of month
         return now.day == createdAt.day;
       default:
         return true;
     }
   }
 
-  // Calculate streak based on completion
+  // Calculate streak
   int calculateUpdatedStreak(bool completedToday) {
     if (completedToday) {
       return streak + 1;
     } else {
-      // Reset streak if missed
-      return 0;
+      return 0; // reset if missed
     }
   }
 
   @override
   String toString() {
-    return 'Habit(id: $id, title: $title, frequency: $frequency, completed: $isCompleted, streak: $streak, documentId: $documentId)';
+    return 'Habit(id: $id, title: $title, frequency: $frequency, reminderEnabled: $reminderEnabled, reminderTime: $reminderTime, completed: $isCompleted, streak: $streak, documentId: $documentId)';
   }
 }

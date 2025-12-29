@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:habit_tracker/services/notification_service.dart';
 import 'package:provider/provider.dart';
 import 'package:habit_tracker/services/auth_service.dart';
 import 'package:habit_tracker/services/habit_service.dart';
@@ -107,6 +108,30 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.logout),
             tooltip: 'Logout',
           ),
+
+          IconButton(
+          onPressed: () async {
+            print('=== TEST NOTIFICATION BUTTON PRESSED ===');
+            try {
+              await NotificationService.showTestNotification();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Test notification sent! Check your device.'),
+                  backgroundColor: Colors.green,
+                ),
+              );
+            } catch (e) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Error: $e'),
+                  backgroundColor: Colors.red,
+                ),
+              );
+            }
+          },
+          icon: const Icon(Icons.notifications_active),
+          tooltip: 'Test Notifications',
+        ),
         ],
       ),
       body: Padding(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:habit_tracker/models/habit.dart';
+import 'package:habit_tracker/services/notification_service.dart';
 
 class CreateHabitScreen extends StatefulWidget {
   const CreateHabitScreen({super.key});
@@ -15,27 +16,38 @@ class _CreateHabitScreenState extends State<CreateHabitScreen> {
   late String _frequency;
   late bool _reminderEnabled;
   bool _isEditing = false;
+  bool _isSaving = false;
 
   Habit? _habitToEdit;
+  TimeOfDay? _selectedTime;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController();
+    _frequency = 'Daily';
+    _reminderEnabled = false;
+    _selectedTime = null;
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
 
-    // Get habit from Navigator arguments (EDIT)
     final args = ModalRoute.of(context)?.settings.arguments;
     if (args != null && args is Habit && !_isEditing) {
       _habitToEdit = args;
       _isEditing = true;
 
-      _titleController = TextEditingController(text: args.title);
+      _titleController.text = args.title;
       _frequency = args.frequency;
       _reminderEnabled = args.reminderEnabled;
-    } else if (!_isEditing) {
-      // NEW HABIT
-      _titleController = TextEditingController();
-      _frequency = 'Daily';
-      _reminderEnabled = false;
+      
+      // Restore reminder time if exists
+      if (args.reminderTime != null) {
+        final time = args.reminderTime!;
+        _selectedTime = TimeOfDay(hour: time.hour, minute: time.minute);
+      }
     }
   }
 
@@ -55,21 +67,93 @@ class _CreateHabitScreenState extends State<CreateHabitScreen> {
     return null;
   }
 
-  void _saveHabit() {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _selectedTime ?? TimeOfDay.now(),
+    );
 
+    if (picked != null) {
+      setState(() {
+        _selectedTime = picked;
+        // ✅ FIX: Auto-enable reminder when time is picked
+        _reminderEnabled = true;
+      });
+    }
+  }
+
+  Future<void> _saveHabit() async {
+    // ✅ FIX: Validate form first
+    if (!_formKey.currentState!.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a habit title'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    // ✅ FIX: Check if reminder is enabled but no time selected
+    if (_reminderEnabled && _selectedTime == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select a time for reminder'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSaving = true);
+
+    // Create DateTime for reminder time if selected
+    DateTime? reminderDateTime;
+    if (_reminderEnabled && _selectedTime != null) {
+      final now = DateTime.now();
+      reminderDateTime = DateTime(
+        now.year,
+        now.month,
+        now.day,
+        _selectedTime!.hour,
+        _selectedTime!.minute,
+      );
+    }
+
+    // Create Habit object
     final habit = Habit(
-      documentId: _habitToEdit?.documentId, // ⭐ KEY FIX
+      id: _habitToEdit?.id,
       title: _titleController.text.trim(),
       frequency: _frequency,
       reminderEnabled: _reminderEnabled,
+      reminderTime: reminderDateTime,
       createdAt: _habitToEdit?.createdAt ?? DateTime.now(),
       isCompleted: _habitToEdit?.isCompleted ?? false,
       lastCompleted: _habitToEdit?.lastCompleted,
       streak: _habitToEdit?.streak ?? 0,
+      documentId: _habitToEdit?.documentId,
     );
 
-    Navigator.pop(context, habit);
+    // Schedule notification if reminder is enabled
+    if (_reminderEnabled && _selectedTime != null) {
+      try {
+        await NotificationService.scheduleDailyNotification(
+          id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          title: 'Habit Reminder',
+          body: 'Time to complete: ${habit.title}',
+          time: _selectedTime!,
+        );
+      } catch (e) {
+        print('Failed to schedule notification: $e');
+        // Still save the habit even if notification fails
+      }
+    }
+
+    // Return to HomeScreen with the habit
+    if (context.mounted) {
+      setState(() => _isSaving = false);
+      Navigator.pop(context, habit);
+    }
   }
 
   void _showDeleteDialog() {
@@ -120,105 +204,219 @@ class _CreateHabitScreenState extends State<CreateHabitScreen> {
               ]
             : null,
       ),
-      body: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _isEditing ? 'Edit your habit' : 'What do you want to achieve?',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF0F172A),
-                      ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _isEditing
-                      ? 'Update your habit details'
-                      : 'Define your habit clearly to stay motivated',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: const Color(0xFF64748B),
-                      ),
-                ),
-                const SizedBox(height: 32),
-
-                // TITLE
-                TextFormField(
-                  controller: _titleController,
-                  maxLines: 2,
-                  validator: _validateTitle,
-                  decoration: InputDecoration(
-                    hintText: 'e.g., Read 20 pages',
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.all(16),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 40),
-
-                // FREQUENCY
-                Text(
-                  'Frequency',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-                const SizedBox(height: 16),
-                Row(
+      body: Stack(
+        children: [
+          SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: _buildFrequencyChip('Daily', )),
-                    const SizedBox(width: 12),
-                    Expanded(child: _buildFrequencyChip('Weekly')),
-                    const SizedBox(width: 12),
-                    Expanded(child: _buildFrequencyChip('Monthly')),
+                    Text(
+                      _isEditing
+                          ? 'Edit your habit'
+                          : 'What do you want to achieve?',
+                      style:
+                          Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0F172A),
+                              ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _isEditing
+                          ? 'Update your habit details'
+                          : 'Define your habit clearly to stay motivated',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: const Color(0xFF64748B),
+                          ),
+                    ),
+                    const SizedBox(height: 32),
 
+                    // TITLE INPUT - FIXED: Auto-validate on save
+                    TextFormField(
+                      controller: _titleController,
+                      maxLines: 2,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      validator: _validateTitle,
+                      decoration: InputDecoration(
+                        hintText: 'e.g., Read 20 pages',
+                        filled: true,
+                        fillColor: Colors.white,
+                        contentPadding: const EdgeInsets.all(16),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFF7C3AED), width: 2),
+                        ),
+                      ),
+                    ),
 
-                    // Expanded( child: _buildFrequencyChip( 'Daily', _frequency == 'Daily', Icons.calendar_today_outlined, ), ), const SizedBox(width: 12), Expanded( child: _buildFrequencyChip( 'Weekly', _frequency == 'Weekly', Icons.date_range_outlined, ), ), const SizedBox(width: 12), Expanded( child: _buildFrequencyChip( 'Monthly', _frequency == 'Monthly', Icons.calendar_month_outlined, ), ), ], ),
+                    const SizedBox(height: 40),
+
+                    // FREQUENCY SELECTION
+                    Text(
+                      'Frequency',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(child: _buildFrequencyChip('Daily')),
+                        const SizedBox(width: 12),
+                        Expanded(child: _buildFrequencyChip('Weekly')),
+                        const SizedBox(width: 12),
+                        Expanded(child: _buildFrequencyChip('Monthly')),
+                      ],
+                    ),
+
+                    const SizedBox(height: 40),
+
+                    // ✅ FIXED: REMINDER TOGGLE - Now properly linked with time picker
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Enable Reminder'),
+                      subtitle: Text(
+                        _reminderEnabled && _selectedTime != null
+                            ? 'Reminder set for ${_selectedTime!.format(context)}'
+                            : 'Get notified to complete your habit',
+                      ),
+                      value: _reminderEnabled,
+                      onChanged: (v) {
+                        setState(() {
+                          _reminderEnabled = v;
+                          // Clear time if reminder is disabled
+                          if (!v) {
+                            _selectedTime = null;
+                          }
+                        });
+                      },
+                    ),
+
+                    // ✅ FIXED: TIME PICKER - Now shows clear visual feedback
+                    if (_reminderEnabled) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: const Color(0xFF7C3AED),
+                            width: 2,
+                          ),
+                        ),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 8),
+                          leading: const Icon(Icons.access_time,
+                              color: Color(0xFF7C3AED)),
+                          title: const Text(
+                            'Reminder Time',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          subtitle: Text(
+                            _selectedTime == null
+                                ? 'Tap to select time'
+                                : 'Set for ${_selectedTime!.format(context)}',
+                            style: TextStyle(
+                              color: _selectedTime == null
+                                  ? const Color(0xFF64748B)
+                                  : const Color(0xFF7C3AED),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          trailing: _selectedTime == null
+                              ? const Icon(Icons.arrow_forward_ios,
+                                  size: 16, color: Color(0xFF64748B))
+                              : IconButton(
+                                  icon: const Icon(Icons.clear,
+                                      color: Color(0xFFEF4444)),
+                                  onPressed: () {
+                                    setState(() {
+                                      _selectedTime = null;
+                                      _reminderEnabled = false;
+                                    });
+                                  },
+                                ),
+                          onTap: _pickTime,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (_selectedTime == null)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            'Please select a time for your reminder',
+                            style: TextStyle(
+                              color: Color(0xFFF59E0B),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                    ],
+
+                    const SizedBox(height: 60),
+
+                    // ✅ FIXED: CREATE BUTTON - Shows validation errors clearly
+                    SizedBox(
+                      width: double.infinity,
+                      height: 56,
+                      child: ElevatedButton(
+                        onPressed: _isSaving ? null : _saveHabit,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF7C3AED),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: _isSaving
+                            ? const SizedBox(
+                                height: 24,
+                                width: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor:
+                                      AlwaysStoppedAnimation(Colors.white),
+                                ),
+                              )
+                            : Text(
+                                _isEditing ? 'Update Habit' : 'Create Habit',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                      ),
+                    ),
                   ],
                 ),
-
-                const SizedBox(height: 40),
-
-                // REMINDER
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Enable Reminder'),
-                  subtitle:
-                      const Text('Get notified to complete your habit'),
-                  value: _reminderEnabled,
-                  onChanged: (v) {
-                    setState(() => _reminderEnabled = v);
-                  },
-                ),
-
-                const SizedBox(height: 60),
-
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: ElevatedButton(
-                    onPressed: _saveHabit,
-                    child: Text(
-                      _isEditing ? 'Update Habit' : 'Create Habit',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+          
+          // Loading overlay
+          if (_isSaving)
+            Container(
+              color: Colors.black.withOpacity(0.3),
+              child: const Center(
+                child: CircularProgressIndicator(),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -234,8 +432,9 @@ class _CreateHabitScreenState extends State<CreateHabitScreen> {
           color: isSelected ? const Color(0xFF7C3AED) : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color:
-                isSelected ? const Color(0xFF7C3AED) : const Color(0xFFE2E8F0),
+            color: isSelected
+                ? const Color(0xFF7C3AED)
+                : const Color(0xFFE2E8F0),
             width: 2,
           ),
         ),

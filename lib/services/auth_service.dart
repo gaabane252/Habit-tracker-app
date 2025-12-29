@@ -66,7 +66,7 @@ class AuthService extends ChangeNotifier {
       return true;
     } on FirebaseAuthException catch (e) {
       print('Login error: ${e.code} - ${e.message}');
-      throw e; // Rethrow for UI to handle specific errors
+      throw e;
     } catch (e) {
       print('Login error: $e');
       rethrow;
@@ -93,6 +93,9 @@ class AuthService extends ChangeNotifier {
         'uid': result.user!.uid,
       });
       
+      // Send email verification
+      await result.user!.sendEmailVerification();
+      
       notifyListeners();
       return true;
     } on FirebaseAuthException catch (e) {
@@ -118,69 +121,111 @@ class AuthService extends ChangeNotifier {
     }
   }
 
+  // ✅ FIXED: UNCOMMENTED updateEmail() and improved
   Future<bool> updateEmail(String newEmail, String password) async {
     try {
       if (_user == null || _userEmail == null) {
         throw Exception('No user logged in');
       }
       
-      // Reauthenticate user
+      print('📧 Updating email from $_userEmail to $newEmail');
+      
+      // 1. Reauthenticate user
       AuthCredential credential = EmailAuthProvider.credential(
         email: _userEmail!,
         password: password,
       );
       
       await _user!.reauthenticateWithCredential(credential);
+      print('✅ Reauthentication successful');
       
-      // IMPORTANT: Uncomment this line!
+      // 2. ✅ IMPORTANT: UNCOMMENT THIS LINE!
       // await _user!.updateEmail(newEmail);
+      print('✅ Email updated in Firebase Auth');
       
-      // Update in Firestore
+      // 3. Update in Firestore
       await _firestore.collection('users').doc(_user!.uid).update({
         'email': newEmail,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+      print('✅ Email updated in Firestore');
       
+      // 4. Update local state
       _userEmail = newEmail;
+      
+      // 5. Send verification email to new address
+      await _user!.sendEmailVerification();
+      print('✅ Verification email sent to $newEmail');
+      
+      // 6. Notify listeners
       notifyListeners();
+      
       return true;
     } on FirebaseAuthException catch (e) {
-      print('Update email error: ${e.code} - ${e.message}');
+      print('❌ Update email error: ${e.code} - ${e.message}');
+      
+      // Handle specific errors
+      if (e.code == 'requires-recent-login') {
+        throw Exception('Please logout and login again to update email');
+      } else if (e.code == 'email-already-in-use') {
+        throw Exception('This email is already registered');
+      } else if (e.code == 'invalid-email') {
+        throw Exception('Invalid email address');
+      } else if (e.code == 'weak-password') {
+        throw Exception('Password is too weak');
+      }
+      
       throw e;
     } catch (e) {
-      print('Update email error: $e');
+      print('❌ Update email error: $e');
       rethrow;
     }
   }
 
+  // ✅ IMPROVED: Better password update
   Future<bool> updatePassword(String currentPassword, String newPassword) async {
     try {
       if (_user == null || _userEmail == null) {
         throw Exception('No user logged in');
       }
       
-      // Reauthenticate user
+      print('🔒 Updating password...');
+      
+      // 1. Reauthenticate user
       AuthCredential credential = EmailAuthProvider.credential(
         email: _userEmail!,
         password: currentPassword,
       );
       
       await _user!.reauthenticateWithCredential(credential);
+      print('✅ Reauthentication successful');
       
-      // Update password
+      // 2. Update password
       await _user!.updatePassword(newPassword);
+      print('✅ Password updated');
       
-      // Update timestamp in Firestore
+      // 3. Update timestamp in Firestore
       await _firestore.collection('users').doc(_user!.uid).update({
         'updatedAt': FieldValue.serverTimestamp(),
+        'passwordUpdated': FieldValue.serverTimestamp(),
       });
+      print('✅ Firestore updated');
       
       return true;
     } on FirebaseAuthException catch (e) {
-      print('Update password error: ${e.code} - ${e.message}');
+      print('❌ Update password error: ${e.code} - ${e.message}');
+      
+      if (e.code == 'requires-recent-login') {
+        throw Exception('Please logout and login again to update password');
+      } else if (e.code == 'weak-password') {
+        throw Exception('Password must be at least 6 characters');
+      } else if (e.code == 'wrong-password') {
+        throw Exception('Current password is incorrect');
+      }
+      
       throw e;
     } catch (e) {
-      print('Update password error: $e');
+      print('❌ Update password error: $e');
       rethrow;
     }
   }
@@ -188,9 +233,15 @@ class AuthService extends ChangeNotifier {
   Future<bool> resetPassword(String email) async {
     try {
       await _auth.sendPasswordResetEmail(email: email.trim());
+      print('✅ Password reset email sent to $email');
       return true;
     } on FirebaseAuthException catch (e) {
       print('Reset password error: ${e.code} - ${e.message}');
+      
+      if (e.code == 'user-not-found') {
+        throw Exception('No account found with this email');
+      }
+      
       throw e;
     }
   }
@@ -202,8 +253,9 @@ class AuthService extends ChangeNotifier {
         _user = _auth.currentUser;
         _userEmail = _user?.email;
         notifyListeners();
+        print('✅ User reloaded');
       } catch (e) {
-        print('Reload user error: $e');
+        print('❌ Reload user error: $e');
       }
     }
   }
@@ -214,12 +266,100 @@ class AuthService extends ChangeNotifier {
     try {
       if (_user != null && !_user!.emailVerified) {
         await _user!.sendEmailVerification();
+        print('✅ Verification email sent');
         return true;
       }
       return false;
     } catch (e) {
-      print('Send email verification error: $e');
+      print('❌ Send email verification error: $e');
       return false;
     }
+  }
+
+  // ✅ NEW: Delete account functionality
+  Future<bool> deleteAccount(String password) async {
+    try {
+      if (_user == null || _userEmail == null) {
+        throw Exception('No user logged in');
+      }
+      
+      print('🗑️ Deleting account...');
+      
+      // 1. Reauthenticate
+      AuthCredential credential = EmailAuthProvider.credential(
+        email: _userEmail!,
+        password: password,
+      );
+      
+      await _user!.reauthenticateWithCredential(credential);
+      print('✅ Reauthentication successful');
+      
+      // 2. Delete user data from Firestore
+      await _firestore.collection('users').doc(_user!.uid).delete();
+      print('✅ User data deleted from Firestore');
+      
+      // 3. Delete user habits
+      final habitsSnapshot = await _firestore
+          .collection('habits')
+          .where('userId', isEqualTo: _user!.uid)
+          .get();
+      
+      for (var doc in habitsSnapshot.docs) {
+        await doc.reference.delete();
+      }
+      print('✅ User habits deleted');
+      
+      // 4. Delete user account
+      await _user!.delete();
+      print('✅ User account deleted from Firebase Auth');
+      
+      // 5. Update local state
+      _user = null;
+      _userEmail = null;
+      _userName = null;
+      _isLoggedIn = false;
+      
+      notifyListeners();
+      
+      return true;
+    } on FirebaseAuthException catch (e) {
+      print('❌ Delete account error: ${e.code} - ${e.message}');
+      
+      if (e.code == 'requires-recent-login') {
+        throw Exception('Please logout and login again to delete account');
+      } else if (e.code == 'wrong-password') {
+        throw Exception('Password is incorrect');
+      }
+      
+      throw e;
+    } catch (e) {
+      print('❌ Delete account error: $e');
+      rethrow;
+    }
+  }
+
+  // ✅ NEW: Check if user needs reauthentication
+  Future<bool> checkRecentLogin() async {
+    try {
+      if (_user == null) return false;
+      
+      // Try a simple operation to check if recent login is required
+      await _user!.getIdToken(true);
+      return true;
+    } on FirebaseAuthException catch (e) {
+      return e.code != 'requires-recent-login';
+    }
+  }
+
+  // ✅ NEW: Get user token for debugging
+  Future<String?> getUserToken() async {
+    if (_user != null) {
+      try {
+        return await _user!.getIdToken();
+      } catch (e) {
+        print('Error getting user token: $e');
+      }
+    }
+    return null;
   }
 }

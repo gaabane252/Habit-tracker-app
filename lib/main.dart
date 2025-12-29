@@ -6,6 +6,7 @@ import 'package:habit_tracker/screens/signup_screen.dart';
 import 'package:habit_tracker/screens/create_habit_screen.dart';
 import 'package:habit_tracker/screens/settings_screen.dart';
 import 'package:habit_tracker/services/auth_service.dart';
+import 'package:habit_tracker/services/notification_service.dart'; // ✅ ADDED
 import 'package:provider/provider.dart';
 
 // Firebase configuration
@@ -44,6 +45,9 @@ void main() async {
       storageBucket: firebaseConfig['storageBucket']!,
     ),
   );
+
+  // ✅ ADDED: Initialize notifications
+  await NotificationService.init();
 
   runApp(
     MultiProvider(
@@ -102,7 +106,8 @@ class MyApp extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             borderSide: const BorderSide(color: Color(0xFF7C3AED), width: 2),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         ),
       ),
 
@@ -117,8 +122,7 @@ class MyApp extends StatelessWidget {
         fontFamily: 'Inter',
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.white, // ✅ Inputs white in dark mode
-          
+          fillColor: Colors.white, // ✅ Inputs stay white
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
             borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
@@ -131,7 +135,8 @@ class MyApp extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             borderSide: const BorderSide(color: Color(0xFF7C3AED), width: 2),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         ),
         scaffoldBackgroundColor: const Color(0xFF0F172A),
         appBarTheme: const AppBarTheme(
