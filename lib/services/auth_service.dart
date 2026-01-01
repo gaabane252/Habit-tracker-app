@@ -50,6 +50,7 @@ class AuthService extends ChangeNotifier {
     }
   }
 
+  // ✅ ONLY CHANGE: Better error handling for login
   Future<bool> login(String email, String password) async {
     try {
       UserCredential result = await _auth.signInWithEmailAndPassword(
@@ -66,13 +67,27 @@ class AuthService extends ChangeNotifier {
       return true;
     } on FirebaseAuthException catch (e) {
       print('Login error: ${e.code} - ${e.message}');
-      throw e;
+      // Throw user-friendly error messages
+      if (e.code == 'user-not-found') {
+        throw Exception('No account found with this email');
+      } else if (e.code == 'wrong-password') {
+        throw Exception('Incorrect password');
+      } else if (e.code == 'invalid-email') {
+        throw Exception('Invalid email address');
+      } else if (e.code == 'user-disabled') {
+        throw Exception('This account has been disabled');
+      } else if (e.code == 'too-many-requests') {
+        throw Exception('Too many attempts. Try again later');
+      } else {
+        throw Exception('Login failed: ${e.message ?? "Please check your credentials"}');
+      }
     } catch (e) {
       print('Login error: $e');
-      rethrow;
+      throw Exception('Login failed. Please try again');
     }
   }
 
+  // ✅ ONLY CHANGE: Better error handling for signup
   Future<bool> signup(String name, String email, String password) async {
     try {
       UserCredential result = await _auth.createUserWithEmailAndPassword(
@@ -100,13 +115,25 @@ class AuthService extends ChangeNotifier {
       return true;
     } on FirebaseAuthException catch (e) {
       print('Signup error: ${e.code} - ${e.message}');
-      throw e;
+      // Throw user-friendly error messages
+      if (e.code == 'email-already-in-use') {
+        throw Exception('This email is already registered');
+      } else if (e.code == 'invalid-email') {
+        throw Exception('Invalid email address');
+      } else if (e.code == 'weak-password') {
+        throw Exception('Password must be at least 6 characters');
+      } else if (e.code == 'operation-not-allowed') {
+        throw Exception('Email/password accounts are not enabled');
+      } else {
+        throw Exception('Signup failed: ${e.message ?? "Please try again"}');
+      }
     } catch (e) {
       print('Signup error: $e');
-      rethrow;
+      throw Exception('Signup failed. Please try again');
     }
   }
 
+  // EVERYTHING BELOW REMAINS EXACTLY THE SAME
   Future<void> logout() async {
     try {
       await _auth.signOut();
@@ -121,7 +148,6 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  // ✅ FIXED: UNCOMMENTED updateEmail() and improved
   Future<bool> updateEmail(String newEmail, String password) async {
     try {
       if (_user == null || _userEmail == null) {
@@ -182,7 +208,6 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  // ✅ IMPROVED: Better password update
   Future<bool> updatePassword(String currentPassword, String newPassword) async {
     try {
       if (_user == null || _userEmail == null) {
@@ -276,7 +301,6 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  // ✅ NEW: Delete account functionality
   Future<bool> deleteAccount(String password) async {
     try {
       if (_user == null || _userEmail == null) {
@@ -338,7 +362,6 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  // ✅ NEW: Check if user needs reauthentication
   Future<bool> checkRecentLogin() async {
     try {
       if (_user == null) return false;
@@ -351,7 +374,6 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  // ✅ NEW: Get user token for debugging
   Future<String?> getUserToken() async {
     if (_user != null) {
       try {

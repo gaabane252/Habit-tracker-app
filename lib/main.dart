@@ -6,7 +6,7 @@ import 'package:habit_tracker/screens/signup_screen.dart';
 import 'package:habit_tracker/screens/create_habit_screen.dart';
 import 'package:habit_tracker/screens/settings_screen.dart';
 import 'package:habit_tracker/services/auth_service.dart';
-import 'package:habit_tracker/services/notification_service.dart'; // ✅ ADDED
+import 'package:habit_tracker/services/notification_service.dart';
 import 'package:provider/provider.dart';
 
 // Firebase configuration
@@ -46,8 +46,19 @@ void main() async {
     ),
   );
 
-  // ✅ ADDED: Initialize notifications
-  await NotificationService.init();
+  // Initialize notifications
+  print('🔄 Initializing notification service...');
+  try {
+    await NotificationService.init();
+    print('✅ Notification service initialized successfully');
+    
+    // Show a test notification on app start to verify
+    await Future.delayed(const Duration(seconds: 1));
+    await NotificationService.showTestNotification();
+    print('✅ Test notification shown on startup');
+  } catch (e) {
+    print('❌ Failed to initialize notification service: $e');
+  }
 
   runApp(
     MultiProvider(
@@ -88,7 +99,7 @@ class MyApp extends StatelessWidget {
         appBarTheme: const AppBarTheme(
           backgroundColor: Colors.white,
           elevation: 0,
-          foregroundColor: Color(0xFF0F172A),
+          foregroundColor: const Color(0xFF0F172A),
           iconTheme: IconThemeData(color: Color(0xFF64748B)),
         ),
         inputDecorationTheme: InputDecorationTheme(
@@ -122,7 +133,7 @@ class MyApp extends StatelessWidget {
         fontFamily: 'Inter',
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.white, // ✅ Inputs stay white
+          fillColor: Colors.white,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
             borderSide: const BorderSide(color: Color(0xFFE2E8F0)),

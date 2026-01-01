@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:habit_tracker/models/habit.dart';
 import 'package:habit_tracker/services/notification_service.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class CreateHabitScreen extends StatefulWidget {
   const CreateHabitScreen({super.key});
@@ -137,15 +138,59 @@ class _CreateHabitScreenState extends State<CreateHabitScreen> {
     // Schedule notification if reminder is enabled
     if (_reminderEnabled && _selectedTime != null) {
       try {
-        await NotificationService.scheduleDailyNotification(
-          id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-          title: 'Habit Reminder',
-          body: 'Time to complete: ${habit.title}',
+        // Generate a unique ID for the notification based on habit
+        // final notificationId = habit.id.hashCode;
+        final notificationId = DateTime.now().millisecondsSinceEpoch.remainder(100000);
+
+        
+        // Cancel any existing notification for this habit
+        NotificationService.cancelNotification(notificationId);
+        
+        // Schedule daily notification
+       await NotificationService.scheduleDailyNotification(
+        id: notificationId,
+
+          title: 'Habit Reminder 🔔',
+          body: 'Time to complete: "${habit.title}"',
           time: _selectedTime!,
+          payload: habit.id,
         );
+        
+        print('🎯 Notification scheduled for habit: ${habit.title}');
+        print('⏰ Time: ${_selectedTime!.format(context)}');
+        print('🆔 Notification ID: $notificationId');
       } catch (e) {
-        print('Failed to schedule notification: $e');
-        // Still save the habit even if notification fails
+        print('❌ Failed to schedule notification: $e');
+        
+        // ✅ ADDED: Check if it's a permission error
+        final errorMessage = e.toString();
+        if (errorMessage.contains('exact_alarms_not_permitted') ||
+            errorMessage.contains('SCHEDULE_EXACT_ALARM') ||
+            errorMessage.contains('permission')) {
+          
+          // Show user-friendly permission error
+          if (context.mounted) {
+            await _showPermissionErrorDialog(context, errorMessage);
+          }
+        } else {
+          // Show generic error
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Habit saved but notification failed: ${e.toString()}'),
+                backgroundColor: Colors.orange,
+                duration: const Duration(seconds: 5),
+                action: SnackBarAction(
+                  label: 'Settings',
+                  textColor: Colors.white,
+                  onPressed: () {
+                    openAppSettings();
+                  },
+                ),
+              ),
+            );
+          }
+        }
       }
     }
 
@@ -154,6 +199,103 @@ class _CreateHabitScreenState extends State<CreateHabitScreen> {
       setState(() => _isSaving = false);
       Navigator.pop(context, habit);
     }
+  }
+
+  // ✅ ADD: Show permission error dialog
+  Future<void> _showPermissionErrorDialog(BuildContext context, String error) async {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.notifications_active, color: Colors.orange),
+              SizedBox(width: 8),
+              Text('Permission Required'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'To set habit reminders, you need to grant alarm permissions:',
+                style: TextStyle(fontSize: 14),
+              ),
+              const SizedBox(height: 16),
+              _buildPermissionStep(1, 'Go to your phone\'s Settings'),
+              _buildPermissionStep(2, 'Find "Habit Tracker" in Apps'),
+              _buildPermissionStep(3, 'Tap "Permissions"'),
+              _buildPermissionStep(4, 'Enable "Alarms & reminders"'),
+              _buildPermissionStep(5, 'Enable "Allow exact alarms"'),
+              const SizedBox(height: 16),
+              Text(
+                'Error: ${error.contains("null") ? "Exact alarm permission not granted" : error}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                openAppSettings();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF7C3AED),
+              ),
+              child: const Text('Open Settings'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ✅ ADD: Helper to build permission steps
+  Widget _buildPermissionStep(int number, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: const Color(0xFF7C3AED),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(
+              child: Text(
+                '$number',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(fontSize: 14),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showDeleteDialog() {
@@ -282,7 +424,7 @@ class _CreateHabitScreenState extends State<CreateHabitScreen> {
 
                     const SizedBox(height: 40),
 
-                    // ✅ FIXED: REMINDER TOGGLE - Now properly linked with time picker
+                    // REMINDER TOGGLE - Now properly linked with time picker
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Enable Reminder'),
@@ -303,7 +445,7 @@ class _CreateHabitScreenState extends State<CreateHabitScreen> {
                       },
                     ),
 
-                    // ✅ FIXED: TIME PICKER - Now shows clear visual feedback
+                    // TIME PICKER - Now shows clear visual feedback
                     if (_reminderEnabled) ...[
                       const SizedBox(height: 16),
                       Container(
@@ -370,7 +512,7 @@ class _CreateHabitScreenState extends State<CreateHabitScreen> {
 
                     const SizedBox(height: 60),
 
-                    // ✅ FIXED: CREATE BUTTON - Shows validation errors clearly
+                    // CREATE BUTTON - Shows validation errors clearly
                     SizedBox(
                       width: double.infinity,
                       height: 56,

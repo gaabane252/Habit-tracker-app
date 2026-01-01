@@ -36,11 +36,37 @@ class _LoginScreenState extends State<LoginScreen> {
     return null;
   }
 
-  Future<void> _login() async {
-    if (_formKey.currentState!.validate()) {
-      setState(() => _isLoading = true);
+  // Future<void> _login() async {
+  //   if (_formKey.currentState!.validate()) {
+  //     setState(() => _isLoading = true);
       
-      final authService = Provider.of<AuthService>(context, listen: false);
+  //     final authService = Provider.of<AuthService>(context, listen: false);
+  //     final success = await authService.login(
+  //       _emailController.text.trim(),
+  //       _passwordController.text,
+  //     );
+      
+  //     setState(() => _isLoading = false);
+      
+  //     if (success) {
+  //       Navigator.pushReplacementNamed(context, '/home');
+  //     } else {
+  //       ScaffoldMessenger.of(context).showSnackBar(
+  //         const SnackBar(
+  //           content: Text('Login failed. Please check your credentials.'),
+  //           backgroundColor: Colors.red,
+  //         ),
+  //       );
+  //     }
+  //   }
+  // }
+
+  Future<void> _login() async {
+  if (_formKey.currentState!.validate()) {
+    setState(() => _isLoading = true);
+    
+    final authService = Provider.of<AuthService>(context, listen: false);
+    try {
       final success = await authService.login(
         _emailController.text.trim(),
         _passwordController.text,
@@ -50,16 +76,31 @@ class _LoginScreenState extends State<LoginScreen> {
       
       if (success) {
         Navigator.pushReplacementNamed(context, '/home');
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Login failed. Please check your credentials.'),
-            backgroundColor: Colors.red,
-          ),
-        );
       }
+    } on Exception catch (e) {
+      // ✅ FIXED: Catch the specific error message
+      setState(() => _isLoading = false);
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    } catch (e) {
+      setState(() => _isLoading = false);
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Login failed. Please check your credentials.'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        ),
+      );
     }
   }
+}
 
   @override
   Widget build(BuildContext context) {

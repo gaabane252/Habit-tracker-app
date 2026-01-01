@@ -5,6 +5,7 @@ import 'package:habit_tracker/services/auth_service.dart';
 import 'package:habit_tracker/services/habit_service.dart';
 import 'package:habit_tracker/models/habit.dart';
 import 'package:habit_tracker/screens/settings_screen.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -74,6 +75,141 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  // ADD: Method to check and request permissions
+  Future<bool> _checkAndRequestPermissions() async {
+    try {
+      // Check notification permission
+      if (!(await Permission.notification.isGranted)) {
+        final notificationStatus = await Permission.notification.request();
+        if (!notificationStatus.isGranted) {
+          return false;
+        }
+      }
+      
+      // Check exact alarm permission (Android 12+)
+      if (!(await Permission.scheduleExactAlarm.isGranted)) {
+        final exactAlarmStatus = await Permission.scheduleExactAlarm.request();
+        if (!exactAlarmStatus.isGranted) {
+          // Show dialog explaining how to enable manually
+          await _showExactAlarmPermissionDialog(context);
+          return false;
+        }
+      }
+      
+      return true;
+    } catch (e) {
+      print('Permission check error: $e');
+      return false;
+    }
+  }
+
+  // ADD: Dialog to explain exact alarm permission
+  Future<void> _showExactAlarmPermissionDialog(BuildContext context) async {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.alarm, color: Colors.orange),
+              SizedBox(width: 8),
+              Text('Alarm Permission Required'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'To schedule exact habit reminders, you need to grant alarm permissions:',
+                style: TextStyle(fontSize: 14),
+              ),
+              const SizedBox(height: 16),
+              _buildPermissionStep(1, 'Go to your phone\'s Settings'),
+              _buildPermissionStep(2, 'Find "Habit Tracker" in Apps'),
+              _buildPermissionStep(3, 'Tap "Permissions" or "App permissions"'),
+              _buildPermissionStep(4, 'Enable "Alarms & reminders"'),
+              _buildPermissionStep(5, 'Enable "Allow exact alarms"'),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFF59E0B)),
+                ),
+                child: const Text(
+                  'Note: This is required for Android 14+ to schedule exact time reminders.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text(
+                'Cancel',
+                style: TextStyle(color: Color(0xFF64748B)),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                openAppSettings();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF7C3AED),
+              ),
+              child: const Text('Open Settings'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ADD: Helper to build permission steps
+  Widget _buildPermissionStep(int number, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: const Color(0xFF7C3AED),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(
+              child: Text(
+                '$number',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(fontSize: 14),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final authService = Provider.of<AuthService>(context);
@@ -88,6 +224,51 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         actions: [
+          // Permission status indicator
+          FutureBuilder<Map<String, PermissionStatus>>(
+            future: _getPermissionStatus(),
+            builder: (context, snapshot) {
+              if (!snapshot.hasData) return const SizedBox();
+              
+              final status = snapshot.data!;
+              final notificationGranted = status['notification']?.isGranted ?? false;
+              final exactAlarmGranted = status['exactAlarm']?.isGranted ?? false;
+              
+              // All permissions granted - show nothing
+              if (notificationGranted && exactAlarmGranted) {
+                return const SizedBox();
+              }
+              
+              // Some permissions missing - show warning badge
+              return GestureDetector(
+                onTap: () => _showPermissionFixDialog(context),
+                child: Container(
+                  margin: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.orange),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning_amber, size: 16, color: Colors.orange),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Fix Reminders',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.orange,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          
           IconButton(
             onPressed: () {
               Navigator.push(
@@ -109,30 +290,137 @@ class _HomeScreenState extends State<HomeScreen> {
             tooltip: 'Logout',
           ),
 
+          // UPDATED TEST NOTIFICATION BUTTON
           IconButton(
-          onPressed: () async {
-            print('=== TEST NOTIFICATION BUTTON PRESSED ===');
-            try {
-              await NotificationService.showTestNotification();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Test notification sent! Check your device.'),
-                  backgroundColor: Colors.green,
+            onPressed: () async {
+              print('=== TEST NOTIFICATION BUTTON PRESSED ===');
+              try {
+                // Check and request permissions first
+                final hasPermissions = await _checkAndRequestPermissions();
+                
+                if (!hasPermissions) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Permissions not granted. Notifications may not work.'),
+                        backgroundColor: Colors.orange,
+                        duration: Duration(seconds: 3),
+                      ),
+                    );
+                  }
+                  return;
+                }
+                
+                // Show test notification
+                await NotificationService.showTestNotification();
+                
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('✅ Test notification sent! Check your device.'),
+                      backgroundColor: Colors.green,
+                      duration: Duration(seconds: 3),
+                    ),
+                  );
+                }
+              } catch (e) {
+                print('Test notification error: $e');
+                
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('❌ Error: ${e.toString()}'),
+                      backgroundColor: Colors.red,
+                      duration: const Duration(seconds: 5),
+                      action: SnackBarAction(
+                        label: 'Fix Permissions',
+                        textColor: Colors.white,
+                        onPressed: () {
+                          _showExactAlarmPermissionDialog(context);
+                        },
+                      ),
+                    ),
+                  );
+                }
+              }
+            },
+            icon: const Icon(Icons.notifications_active),
+            tooltip: 'Test Notifications & Check Permissions',
+          ),
+
+
+          // ADD THIS SIMPLE DEBUG BUTTON:
+  IconButton(
+    onPressed: () async {
+      print('=== DEBUG NOTIFICATION TOOLS ===');
+      try {
+        final pending = await NotificationService.getScheduledNotifications();
+        
+        if (context.mounted) {
+          showDialog(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Scheduled Notifications'),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: pending.isEmpty
+                    ? const Text('No scheduled notifications')
+                    : ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: pending.length,
+                        itemBuilder: (context, index) {
+                          final notification = pending[index];
+                          return ListTile(
+                            title: Text(notification.title ?? 'No Title'),
+                            subtitle: Text(notification.body ?? 'No Body'),
+                            trailing: Text('ID: ${notification.id}'),
+                          );
+                        },
+                      ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
                 ),
-              );
-            } catch (e) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Error: $e'),
-                  backgroundColor: Colors.red,
+                TextButton(
+                  onPressed: () async {
+                    await NotificationService.showTestNotification();
+                    Navigator.pop(context);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Test notification sent!'),
+                          backgroundColor: Colors.green,
+                        ),
+                      );
+                    }
+                  },
+                  child: const Text('Test Now'),
                 ),
-              );
-            }
-          },
-          icon: const Icon(Icons.notifications_active),
-          tooltip: 'Test Notifications',
-        ),
-        ],
+              ],
+            ),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Error: $e'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      }
+    },
+    icon: const Icon(Icons.bug_report, color: Color(0xFF64748B)),
+    tooltip: 'Debug Notifications',
+  ),
+],
+
+
+
+        
       ),
       body: Padding(
         padding: const EdgeInsets.all(16.0),
@@ -149,7 +437,7 @@ class _HomeScreenState extends State<HomeScreen> {
             
             // Today's progress summary
             StreamBuilder<List<Habit>>(
-              stream: _habitService.habitsStreamSimple, // Use the simple stream to avoid index error
+              stream: _habitService.habitsStreamSimple,
               builder: (context, snapshot) {
                 if (snapshot.hasData && snapshot.data!.isNotEmpty) {
                   return _buildProgressSummary(snapshot.data!);
@@ -161,7 +449,7 @@ class _HomeScreenState extends State<HomeScreen> {
             // Habits list
             Expanded(
               child: StreamBuilder<List<Habit>>(
-                stream: _habitService.habitsStreamSimple, // Use the simple stream to avoid index error
+                stream: _habitService.habitsStreamSimple,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(child: CircularProgressIndicator());
@@ -276,6 +564,43 @@ class _HomeScreenState extends State<HomeScreen> {
         label: const Text('New Habit'),
         backgroundColor: const Color(0xFF7C3AED),
       ),
+    );
+  }
+
+  // ADD: Get permission status
+  Future<Map<String, PermissionStatus>> _getPermissionStatus() async {
+    return {
+      'notification': await Permission.notification.status,
+      'exactAlarm': await Permission.scheduleExactAlarm.status,
+    };
+  }
+
+  // ADD: Show permission fix dialog
+  Future<void> _showPermissionFixDialog(BuildContext context) async {
+    return showDialog<void>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('⚠️ Reminder Permissions'),
+          content: const Text(
+            'Habit reminders may not work properly. '
+            'Please enable notification and alarm permissions.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Later'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.pop(context);
+                await _checkAndRequestPermissions();
+              },
+              child: const Text('Fix Now'),
+            ),
+          ],
+        );
+      },
     );
   }
 
